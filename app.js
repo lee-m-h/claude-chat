@@ -1,25 +1,26 @@
 // ========== State ==========
 let projects = [];
 let currentProjectId = null;
-let currentSessionId = null;
 let sessions = [];
-let isStreaming = false;
+
+// Multi-panel state
+const LAYOUT_PANEL_COUNT = { '1col': 1, '2col': 2, '3col': 3, '2x2': 4 };
+let currentLayout = localStorage.getItem('claude-chat-layout') || '1col';
+let panels = []; // [{ sessionId, isStreaming, abortController }]
 
 // ========== DOM ==========
 const $ = (sel) => document.querySelector(sel);
 const projectList = $('#projectList');
 const emptyState = $('#emptyState');
 const chatArea = $('#chatArea');
-const tabsList = $('#tabsList');
-const messagesDiv = $('#messages');
-const messageInput = $('#messageInput');
-const sendBtn = $('#sendBtn');
+const panelContainer = $('#panelContainer');
 
 // ========== Init ==========
 document.addEventListener('DOMContentLoaded', () => {
   loadTheme();
   loadProjects();
   setupEvents();
+  setLayout(currentLayout, true);
 });
 
 function setupEvents() {
@@ -27,23 +28,13 @@ function setupEvents() {
   $('#closeModalBtn').onclick = closeProjectModal;
   $('#cancelModalBtn').onclick = closeProjectModal;
   $('#confirmProjectBtn').onclick = addProject;
-  $('#newSessionBtn').onclick = createNewSession;
   $('#toggleThemeBtn').onclick = toggleTheme;
   $('#settingsBtn').onclick = openSettings;
   $('#closeSettingsBtn').onclick = closeSettings;
-  sendBtn.onclick = sendMessage;
 
-  messageInput.addEventListener('keydown', (e) => {
-    if (e.ctrlKey && e.key === 'Enter') {
-      e.preventDefault();
-      sendMessage();
-    }
-  });
-
-  // Auto-resize textarea
-  messageInput.addEventListener('input', () => {
-    messageInput.style.height = 'auto';
-    messageInput.style.height = Math.min(messageInput.scrollHeight, 200) + 'px';
+  // Layout buttons
+  document.querySelectorAll('.layout-btn').forEach(btn => {
+    btn.onclick = () => setLayout(btn.dataset.layout);
   });
 
   // Click outside modal
@@ -68,6 +59,108 @@ function toggleTheme() {
   document.documentElement.setAttribute('data-theme', next);
   localStorage.setItem('claude-chat-theme', next);
   $('#toggleThemeBtn').textContent = next === 'dark' ? '☀️' : '🌙';
+}
+
+// ========== Layout ==========
+function setLayout(layout, init = false) {
+  const count = LAYOUT_PANEL_COUNT[layout];
+  if (!count) return;
+
+  currentLayout = layout;
+  localStorage.setItem('claude-chat-layout', layout);
+
+  // Update active button
+  document.querySelectorAll('.layout-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.layout === layout);
+  });
+
+  // Update container class
+  panelContainer.className = `panel-container layout-${layout}`;
+
+  // Adjust panels array
+  while (panels.length < count) {
+    panels.push({ sessionId: null, isStreaming: false, abortController: null });
+  }
+  // Keep extra panels in state but only render up to count
+
+  // Rebuild DOM
+  rebuildPanels();
+}
+
+function rebuildPanels() {
+  const count = LAYOUT_PANEL_COUNT[currentLayout];
+  panelContainer.innerHTML = '';
+
+  for (let i = 0; i < count; i++) {
+    const panel = createPanelElement(i);
+    panelContainer.appendChild(panel);
+    updatePanelSessionSelect(i);
+    renderPanelMessages(i);
+  }
+}
+
+function createPanelElement(index) {
+  const div = document.createElement('div');
+  div.className = 'chat-panel';
+  div.dataset.panelIndex = index;
+  div.innerHTML = `
+    <div class="panel-header">
+      <select class="panel-session-select" data-panel="${index}"></select>
+      <button class="panel-new-session btn btn-sm btn-ghost" data-panel="${index}" title="새 세션">+</button>
+    </div>
+    <div class="panel-messages" data-panel="${index}"></div>
+    <div class="panel-input">
+      <div class="panel-input-wrapper">
+        <textarea class="panel-textarea" data-panel="${index}" placeholder="메시지 입력... (Ctrl+Enter)" rows="2"></textarea>
+        <button class="btn btn-primary panel-send-btn" data-panel="${index}" title="전송">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/>
+          </svg>
+        </button>
+      </div>
+      <div class="panel-input-hint">Ctrl+Enter</div>
+    </div>
+  `;
+
+  // Event listeners
+  const select = div.querySelector('.panel-session-select');
+  select.onchange = () => {
+    panels[index].sessionId = select.value || null;
+    renderPanelMessages(index);
+  };
+
+  div.querySelector('.panel-new-session').onclick = () => createPanelSession(index);
+  div.querySelector('.panel-send-btn').onclick = () => sendPanelMessage(index);
+
+  const textarea = div.querySelector('.panel-textarea');
+  textarea.addEventListener('keydown', (e) => {
+    if (e.ctrlKey && e.key === 'Enter') {
+      e.preventDefault();
+      sendPanelMessage(index);
+    }
+  });
+  textarea.addEventListener('input', () => {
+    textarea.style.height = 'auto';
+    textarea.style.height = Math.min(textarea.scrollHeight, 150) + 'px';
+  });
+
+  return div;
+}
+
+function updatePanelSessionSelect(index) {
+  const select = panelContainer.querySelector(`.panel-session-select[data-panel="${index}"]`);
+  if (!select) return;
+
+  const currentVal = panels[index].sessionId;
+  select.innerHTML = '<option value="">— 세션 선택 —</option>' +
+    sessions.map(s => `<option value="${s.id}" ${s.id === currentVal ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('');
+}
+
+function updateAllPanelSelects() {
+  const count = LAYOUT_PANEL_COUNT[currentLayout];
+  for (let i = 0; i < count; i++) {
+    updatePanelSessionSelect(i);
+  }
 }
 
 // ========== Projects ==========
@@ -95,10 +188,9 @@ function renderProjects() {
 
 async function selectProject(id) {
   currentProjectId = id;
-  currentSessionId = null;
   renderProjects();
 
-  // 세션 로드
+  // Load sessions
   try {
     const res = await fetch(`/api/sessions/${id}`);
     sessions = await res.json();
@@ -109,14 +201,42 @@ async function selectProject(id) {
   emptyState.classList.add('hidden');
   chatArea.classList.remove('hidden');
 
-  if (sessions.length > 0) {
-    selectSession(sessions[sessions.length - 1].id);
-  } else {
-    // 자동으로 첫 세션 생성
-    await createNewSession();
+  if (sessions.length === 0) {
+    await createNewSessionForProject();
   }
 
-  renderSessionTabs();
+  // Auto-assign first session to panel 0 if not set
+  if (panels.length > 0 && !panels[0].sessionId && sessions.length > 0) {
+    panels[0].sessionId = sessions[sessions.length - 1].id;
+  }
+
+  rebuildPanels();
+}
+
+async function createNewSessionForProject() {
+  if (!currentProjectId) return null;
+  try {
+    const res = await fetch('/api/sessions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ projectId: currentProjectId })
+    });
+    const session = await res.json();
+    sessions.push(session);
+    return session;
+  } catch (e) {
+    console.error('세션 생성 실패:', e);
+    return null;
+  }
+}
+
+async function createPanelSession(index) {
+  const session = await createNewSessionForProject();
+  if (session) {
+    panels[index].sessionId = session.id;
+    updateAllPanelSelects();
+    renderPanelMessages(index);
+  }
 }
 
 async function deleteProject(id, event) {
@@ -127,7 +247,8 @@ async function deleteProject(id, event) {
     await fetch(`/api/projects/${id}`, { method: 'DELETE' });
     if (currentProjectId === id) {
       currentProjectId = null;
-      currentSessionId = null;
+      sessions = [];
+      panels.forEach(p => { p.sessionId = null; p.isStreaming = false; });
       emptyState.classList.remove('hidden');
       chatArea.classList.add('hidden');
     }
@@ -210,74 +331,26 @@ async function addProject() {
   }
 }
 
-// ========== Sessions ==========
-function renderSessionTabs() {
-  tabsList.innerHTML = sessions.map(s => `
-    <div class="session-tab ${s.id === currentSessionId ? 'active' : ''}" onclick="selectSession('${s.id}')">
-      <span>${escapeHtml(s.name)}</span>
-      <span class="tab-close" onclick="deleteSession('${s.id}', event)">&times;</span>
-    </div>
-  `).join('');
-}
-
-function selectSession(id) {
-  currentSessionId = id;
-  renderSessionTabs();
-  renderMessages();
-}
-
-async function createNewSession() {
-  if (!currentProjectId) return;
-
-  try {
-    const res = await fetch('/api/sessions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ projectId: currentProjectId })
-    });
-    const session = await res.json();
-    sessions.push(session);
-    selectSession(session.id);
-    renderSessionTabs();
-  } catch (e) {
-    console.error('세션 생성 실패:', e);
-  }
-}
-
-async function deleteSession(id, event) {
-  event.stopPropagation();
-  if (sessions.length <= 1) {
-    alert('마지막 세션은 삭제할 수 없습니다.');
-    return;
-  }
-
-  try {
-    await fetch(`/api/sessions/${id}`, { method: 'DELETE' });
-    sessions = sessions.filter(s => s.id !== id);
-    if (currentSessionId === id) {
-      selectSession(sessions[sessions.length - 1].id);
-    }
-    renderSessionTabs();
-  } catch (e) {
-    console.error('세션 삭제 실패:', e);
-  }
-}
-
 // ========== Messages ==========
-function renderMessages() {
-  const session = sessions.find(s => s.id === currentSessionId);
+function renderPanelMessages(index) {
+  const msgDiv = panelContainer.querySelector(`.panel-messages[data-panel="${index}"]`);
+  if (!msgDiv) return;
+
+  const sessionId = panels[index]?.sessionId;
+  const session = sessions.find(s => s.id === sessionId);
+
   if (!session || !session.messages || session.messages.length === 0) {
-    messagesDiv.innerHTML = `
-      <div class="empty-state" style="padding: 40px 0;">
-        <div class="empty-icon" style="font-size: 48px;">🤖</div>
-        <p style="color: var(--text-muted);">Claude와 대화를 시작하세요!</p>
+    msgDiv.innerHTML = `
+      <div class="panel-empty">
+        <div style="font-size: 36px;">🤖</div>
+        <p>Claude와 대화를 시작하세요!</p>
       </div>
     `;
     return;
   }
 
-  messagesDiv.innerHTML = session.messages.map(m => renderMessage(m)).join('');
-  scrollToBottom();
+  msgDiv.innerHTML = session.messages.map(m => renderMessage(m)).join('');
+  scrollPanelToBottom(index);
 }
 
 function renderMessage(msg) {
@@ -298,41 +371,49 @@ function renderMessage(msg) {
 }
 
 function formatAssistantMessage(text) {
-  // 코드블록 처리
   let result = escapeHtml(text);
-
-  // ```언어\n코드\n``` → <pre><code>
   result = result.replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => {
     return `<pre><code class="language-${lang}">${code}</code></pre>`;
   });
-
-  // 인라인 코드 `code`
   result = result.replace(/`([^`]+)`/g, '<code>$1</code>');
-
-  // **bold**
   result = result.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-
   return result;
 }
 
-function scrollToBottom() {
-  requestAnimationFrame(() => {
-    messagesDiv.scrollTop = messagesDiv.scrollHeight;
-  });
+function scrollPanelToBottom(index) {
+  const msgDiv = panelContainer.querySelector(`.panel-messages[data-panel="${index}"]`);
+  if (msgDiv) {
+    requestAnimationFrame(() => {
+      msgDiv.scrollTop = msgDiv.scrollHeight;
+    });
+  }
 }
 
 // ========== Chat ==========
-async function sendMessage() {
-  const message = messageInput.value.trim();
-  if (!message || isStreaming || !currentProjectId || !currentSessionId) return;
+async function sendPanelMessage(index) {
+  const panel = panels[index];
+  if (!panel || panel.isStreaming || !currentProjectId) return;
 
-  isStreaming = true;
+  const textarea = panelContainer.querySelector(`.panel-textarea[data-panel="${index}"]`);
+  const sendBtn = panelContainer.querySelector(`.panel-send-btn[data-panel="${index}"]`);
+  const message = textarea.value.trim();
+  if (!message) return;
+
+  // Auto-create session if none selected
+  if (!panel.sessionId) {
+    const session = await createNewSessionForProject();
+    if (!session) return;
+    panel.sessionId = session.id;
+    updateAllPanelSelects();
+  }
+
+  panel.isStreaming = true;
   sendBtn.disabled = true;
-  messageInput.value = '';
-  messageInput.style.height = 'auto';
+  textarea.value = '';
+  textarea.style.height = 'auto';
 
-  // 사용자 메시지 추가
-  const session = sessions.find(s => s.id === currentSessionId);
+  // Add user message locally
+  const session = sessions.find(s => s.id === panel.sessionId);
   if (session) {
     if (!session.messages) session.messages = [];
     session.messages.push({
@@ -341,22 +422,21 @@ async function sendMessage() {
       timestamp: new Date().toISOString()
     });
   }
-  renderMessages();
+  renderPanelMessages(index);
 
-  // 스트리밍 인디케이터 추가
+  // Add streaming indicator
+  const msgDiv = panelContainer.querySelector(`.panel-messages[data-panel="${index}"]`);
   const streamingMsg = document.createElement('div');
   streamingMsg.className = 'message assistant';
   streamingMsg.innerHTML = `
     <div class="message-bubble">
       <div class="streaming-indicator">
-        <div class="dot"></div>
-        <div class="dot"></div>
-        <div class="dot"></div>
+        <div class="dot"></div><div class="dot"></div><div class="dot"></div>
       </div>
     </div>
   `;
-  messagesDiv.appendChild(streamingMsg);
-  scrollToBottom();
+  msgDiv.appendChild(streamingMsg);
+  scrollPanelToBottom(index);
 
   try {
     const response = await fetch('/api/chat', {
@@ -364,7 +444,7 @@ async function sendMessage() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         projectId: currentProjectId,
-        sessionId: currentSessionId,
+        sessionId: panel.sessionId,
         message
       })
     });
@@ -373,15 +453,13 @@ async function sendMessage() {
     const decoder = new TextDecoder();
     let fullText = '';
     let buffer = '';
-    let currentEvent = 'message'; // 현재 SSE 이벤트 타입 추적
+    let currentEvent = 'message';
 
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
 
       buffer += decoder.decode(value, { stream: true });
-
-      // SSE 파싱
       const lines = buffer.split('\n');
       buffer = lines.pop() || '';
 
@@ -391,7 +469,6 @@ async function sendMessage() {
         } else if (line.startsWith('data: ')) {
           const jsonStr = line.slice(6);
           if (currentEvent === 'done' || currentEvent === 'error') {
-            // done/error 이벤트의 data는 텍스트 콘텐츠가 아님 — 스킵
             currentEvent = 'message';
             continue;
           }
@@ -399,11 +476,9 @@ async function sendMessage() {
             const text = JSON.parse(jsonStr);
             if (typeof text === 'string') {
               fullText += text;
-
-              // 스트리밍 메시지 업데이트
               const formatted = formatAssistantMessage(fullText);
               streamingMsg.querySelector('.message-bubble').innerHTML = formatted;
-              scrollToBottom();
+              scrollPanelToBottom(index);
             }
           } catch (e) {}
           currentEvent = 'message';
@@ -411,7 +486,7 @@ async function sendMessage() {
       }
     }
 
-    // 세션에 응답 저장 (로컬)
+    // Save response locally
     if (session && fullText) {
       session.messages.push({
         role: 'assistant',
@@ -420,17 +495,16 @@ async function sendMessage() {
       });
     }
 
-    // 스트리밍 메시지를 최종 렌더링으로 교체
-    renderMessages();
+    renderPanelMessages(index);
 
   } catch (e) {
     console.error('채팅 실패:', e);
     streamingMsg.querySelector('.message-bubble').innerHTML =
-      `<span style="color:var(--danger)">⚠️ 오류가 발생했습니다: ${escapeHtml(e.message)}</span>`;
+      `<span style="color:var(--danger)">⚠️ 오류: ${escapeHtml(e.message)}</span>`;
   } finally {
-    isStreaming = false;
+    panel.isStreaming = false;
     sendBtn.disabled = false;
-    messageInput.focus();
+    textarea.focus();
   }
 }
 
@@ -450,7 +524,6 @@ function escapeAttr(str) {
 }
 
 // ========== Settings ==========
-
 function openSettings() {
   $('#settingsModal').classList.remove('hidden');
   switchSettingsTab('projects');
@@ -464,7 +537,6 @@ function closeSettings() {
 function switchSettingsTab(tabName) {
   document.querySelectorAll('.settings-tab').forEach(t => t.classList.remove('active'));
   document.querySelector(`.settings-tab[data-tab="${tabName}"]`).classList.add('active');
-
   document.querySelectorAll('.settings-tab-content').forEach(c => c.classList.remove('active'));
 
   if (tabName === 'projects') {
@@ -498,7 +570,8 @@ async function deleteProjectFromSettings(id) {
     await fetch(`/api/projects/${id}`, { method: 'DELETE' });
     if (currentProjectId === id) {
       currentProjectId = null;
-      currentSessionId = null;
+      sessions = [];
+      panels.forEach(p => { p.sessionId = null; p.isStreaming = false; });
       emptyState.classList.remove('hidden');
       chatArea.classList.add('hidden');
     }

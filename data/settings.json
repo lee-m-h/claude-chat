@@ -1,0 +1,15 @@
+{
+  "claudeCli": {
+    "nvmBin": "",
+    "flags": [
+      "--dangerously-skip-permissions",
+      "--print"
+    ]
+  },
+  "model": {
+    "default": ""
+  },
+  "server": {
+    "port": 4002
+  }
+}
