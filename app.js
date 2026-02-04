@@ -368,6 +368,7 @@ async function sendMessage() {
     const decoder = new TextDecoder();
     let fullText = '';
     let buffer = '';
+    let currentEvent = 'message'; // 현재 SSE 이벤트 타입 추적
 
     while (true) {
       const { done, value } = await reader.read();
@@ -380,21 +381,27 @@ async function sendMessage() {
       buffer = lines.pop() || '';
 
       for (const line of lines) {
-        if (line.startsWith('data: ')) {
+        if (line.startsWith('event: ')) {
+          currentEvent = line.slice(7).trim();
+        } else if (line.startsWith('data: ')) {
           const jsonStr = line.slice(6);
+          if (currentEvent === 'done' || currentEvent === 'error') {
+            // done/error 이벤트의 data는 텍스트 콘텐츠가 아님 — 스킵
+            currentEvent = 'message';
+            continue;
+          }
           try {
             const text = JSON.parse(jsonStr);
-            fullText += text;
+            if (typeof text === 'string') {
+              fullText += text;
 
-            // 스트리밍 메시지 업데이트
-            const formatted = formatAssistantMessage(fullText);
-            streamingMsg.querySelector('.message-bubble').innerHTML = formatted;
-            scrollToBottom();
+              // 스트리밍 메시지 업데이트
+              const formatted = formatAssistantMessage(fullText);
+              streamingMsg.querySelector('.message-bubble').innerHTML = formatted;
+              scrollToBottom();
+            }
           } catch (e) {}
-        } else if (line.startsWith('event: done')) {
-          // 완료
-        } else if (line.startsWith('event: error')) {
-          // 에러 처리는 다음 data: 라인에서
+          currentEvent = 'message';
         }
       }
     }
