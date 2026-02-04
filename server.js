@@ -8,7 +8,6 @@ const os = require('os');
 require('dotenv').config();
 
 const app = express();
-const PORT = 4002;
 
 // 전역 에러 핸들러
 process.on('uncaughtException', (err) => {
@@ -22,25 +21,82 @@ process.on('unhandledRejection', (reason, promise) => {
 const DATA_DIR = path.join(__dirname, 'data');
 const PROJECTS_FILE = path.join(DATA_DIR, 'projects.json');
 const SESSIONS_FILE = path.join(DATA_DIR, 'sessions.json');
+const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 
 app.use(cors());
 app.use(express.json());
 app.use(express.static('.'));
 
+// ========== 설정 관리 ==========
+
+const DEFAULT_SETTINGS = {
+  claudeCli: {
+    nvmBin: '',       // 비워두면 자동 감지
+    flags: ['--dangerously-skip-permissions', '--print']
+  },
+  model: {
+    default: ''       // 비워두면 Claude 기본 모델
+  },
+  server: {
+    port: 4002
+  }
+};
+
+// 설정 로드 (메모리에 캐시)
+let settings = loadSettings();
+
+function loadSettings() {
+  try {
+    if (fs.existsSync(SETTINGS_FILE)) {
+      const data = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
+      return mergeDeep(JSON.parse(JSON.stringify(DEFAULT_SETTINGS)), data);
+    }
+  } catch (err) {
+    console.error('설정 파일 로드 실패:', err.message);
+  }
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(SETTINGS_FILE, JSON.stringify(DEFAULT_SETTINGS, null, 2));
+  return JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
+}
+
+function saveSettings(newSettings) {
+  fs.writeFileSync(SETTINGS_FILE, JSON.stringify(newSettings, null, 2));
+  settings = newSettings;
+}
+
+function mergeDeep(target, source) {
+  for (const key of Object.keys(source)) {
+    if (source[key] && typeof source[key] === 'object' && !Array.isArray(source[key])) {
+      if (!target[key]) target[key] = {};
+      mergeDeep(target[key], source[key]);
+    } else {
+      target[key] = source[key];
+    }
+  }
+  return target;
+}
+
 // ========== Claude CLI 자동 감지 ==========
 
 function getConfig() {
+  const nvmBin = process.env.NVM_BIN || settings.claudeCli.nvmBin || DEFAULT_SETTINGS.claudeCli.nvmBin;
   const nodePath = process.execPath;
   let claudeCli = '';
 
-  // 1) process.execPath 기반
+  // 1) 설정된 nvmBin 기반
+  if (nvmBin) {
+    const fromNvm = path.resolve(nvmBin, '..', 'lib', 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js');
+    if (fs.existsSync(fromNvm)) claudeCli = fromNvm;
+  }
+
+  // 2) process.execPath 기반
   if (!claudeCli) {
     const nodeDir = path.dirname(process.execPath);
     const guess = path.join(nodeDir, '..', 'lib', 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js');
     if (fs.existsSync(guess)) claudeCli = guess;
   }
 
-  // 2) which claude
+  // 3) which claude
   if (!claudeCli) {
     try {
       const whichResult = execSync('which claude 2>/dev/null', { encoding: 'utf8' }).trim();
@@ -57,7 +113,7 @@ function getConfig() {
     } catch (e) {}
   }
 
-  // 3) NVM 경로 탐색
+  // 4) NVM 경로 탐색
   if (!claudeCli) {
     const homeDir = process.env.HOME || os.homedir();
     const nvmDir = path.join(homeDir, '.nvm', 'versions', 'node');
@@ -72,7 +128,7 @@ function getConfig() {
     } catch (e) {}
   }
 
-  // 4) 일반적인 경로 후보들
+  // 5) 일반적인 경로 후보들
   if (!claudeCli) {
     const homeDir = process.env.HOME || os.homedir();
     const commonPaths = [
@@ -89,7 +145,52 @@ function getConfig() {
     console.warn('⚠️ Claude CLI를 찾을 수 없습니다.');
   }
 
-  return { nodePath, claudeCli };
+  const claudeFlags = settings.claudeCli.flags || DEFAULT_SETTINGS.claudeCli.flags;
+  const modelDefault = settings.model.default || '';
+  const port = parseInt(process.env.PORT, 10) || settings.server.port || DEFAULT_SETTINGS.server.port;
+
+  return { nvmBin, nodePath, claudeCli, claudeFlags, modelDefault, port };
+}
+
+// Claude CLI 자동 감지
+function detectClaudeCli() {
+  const candidates = [];
+
+  // 1. which claude
+  try {
+    const whichResult = execSync('which claude 2>/dev/null', { encoding: 'utf8' }).trim();
+    if (whichResult) {
+      const binDir = path.dirname(whichResult);
+      candidates.push({ nvmBin: binDir, method: 'which claude', path: whichResult });
+    }
+  } catch (e) {}
+
+  // 2. nvm 경로들
+  const homeDir = process.env.HOME || os.homedir();
+  const nvmDir = path.join(homeDir, '.nvm/versions/node');
+  try {
+    if (fs.existsSync(nvmDir)) {
+      const versions = fs.readdirSync(nvmDir).sort().reverse();
+      for (const ver of versions) {
+        const binPath = path.join(nvmDir, ver, 'bin');
+        const cliPath = path.join(nvmDir, ver, 'lib/node_modules/@anthropic-ai/claude-code/cli.js');
+        if (fs.existsSync(cliPath)) {
+          candidates.push({ nvmBin: binPath, method: `nvm ${ver}`, path: cliPath });
+        }
+      }
+    }
+  } catch (e) {}
+
+  // 3. 글로벌 npm
+  try {
+    const npmRoot = execSync('npm root -g 2>/dev/null', { encoding: 'utf8' }).trim();
+    const globalCli = path.join(npmRoot, '@anthropic-ai/claude-code/cli.js');
+    if (fs.existsSync(globalCli)) {
+      candidates.push({ nvmBin: path.dirname(path.dirname(npmRoot)), method: 'npm global', path: globalCli });
+    }
+  } catch (e) {}
+
+  return candidates;
 }
 
 // ========== 데이터 로드/저장 ==========
@@ -289,11 +390,14 @@ app.post('/api/chat', (req, res) => {
     ? ['--session-id', session.claudeSessionId]
     : ['--resume', session.claudeSessionId];
 
+  // model.default가 설정되면 --model 플래그 추가
+  const modelFlags = config.modelDefault ? ['--model', config.modelDefault] : [];
+
   const claudeArgs = [
     config.claudeCli,
     ...sessionFlag,
-    '--dangerously-skip-permissions',
-    '--print',
+    ...config.claudeFlags,
+    ...modelFlags,
     '-p', message
   ];
 
@@ -357,11 +461,41 @@ app.post('/api/chat', (req, res) => {
   // 클라이언트 연결 끊기는 위에서 처리
 });
 
+// ========== 설정 API ==========
+
+// GET /api/settings — 현재 설정 반환
+app.get('/api/settings', (req, res) => {
+  res.json(settings);
+});
+
+// PUT /api/settings — 설정 저장 (즉시 반영)
+app.put('/api/settings', (req, res) => {
+  try {
+    const incoming = req.body;
+    const newSettings = mergeDeep(JSON.parse(JSON.stringify(DEFAULT_SETTINGS)), incoming);
+    saveSettings(newSettings);
+    res.json({ success: true, message: '설정이 저장되었습니다.' });
+  } catch (err) {
+    console.error('설정 저장 실패:', err);
+    res.status(500).json({ error: '설정 저장 실패: ' + err.message });
+  }
+});
+
+// GET /api/settings/detect-claude — Claude CLI 경로 자동 감지
+app.get('/api/settings/detect-claude', (req, res) => {
+  const candidates = detectClaudeCli();
+  res.json({ candidates });
+});
+
 // ========== 서버 시작 ==========
+
+const PORT = getConfig().port;
 
 app.listen(PORT, () => {
   const config = getConfig();
   console.log(`💬 Claude Chat 서버 실행 중: http://localhost:${PORT}`);
   console.log(`   프로젝트 수: ${loadProjects().projects.length}`);
   console.log(`   Claude CLI: ${config.claudeCli || '미감지'}`);
+  console.log(`   모델: ${config.modelDefault || '자동 (기본)'}`);
+  console.log(`   설정 파일: ${SETTINGS_FILE}`);
 });

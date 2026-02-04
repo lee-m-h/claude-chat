@@ -15,6 +15,7 @@
     </div>
     <div class="project-list" id="projectList"></div>
     <div class="sidebar-footer">
+      <button class="btn btn-sm btn-ghost" id="settingsBtn" title="설정">⚙️</button>
       <button class="btn btn-sm btn-ghost" id="toggleThemeBtn">🌙</button>
     </div>
   </aside>
@@ -83,6 +84,86 @@
       <div class="modal-footer">
         <button class="btn btn-ghost" id="cancelModalBtn">취소</button>
         <button class="btn btn-primary" id="confirmProjectBtn">추가</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 설정 모달 -->
+  <div class="modal-overlay hidden" id="settingsModal">
+    <div class="modal modal-large">
+      <div class="modal-header">
+        <h3>⚙️ 설정</h3>
+        <button class="btn btn-sm btn-ghost modal-close" id="closeSettingsBtn">&times;</button>
+      </div>
+      <div class="settings-tabs">
+        <button class="settings-tab active" data-tab="projects" onclick="switchSettingsTab('projects')">📦 프로젝트</button>
+        <button class="settings-tab" data-tab="environment" onclick="switchSettingsTab('environment')">🔧 환경설정</button>
+      </div>
+      <!-- 프로젝트 탭 -->
+      <div class="settings-tab-content active" id="settingsTabProjects">
+        <div class="settings-content">
+          <div class="form-group">
+            <label>프로젝트 목록</label>
+            <div id="settingsProjectList" class="settings-project-list"></div>
+          </div>
+          <div class="form-group">
+            <label>새 프로젝트 추가</label>
+            <div class="add-project-inline">
+              <input type="text" id="settingsProjectName" placeholder="프로젝트 이름" />
+              <input type="text" id="settingsProjectPath" placeholder="경로 (/Users/...)" readonly />
+              <button class="btn btn-sm btn-ghost" onclick="openSettingsFolderBrowser()" title="폴더 탐색">📁</button>
+              <button class="btn btn-sm btn-primary" onclick="addProjectFromSettings()">+ 추가</button>
+            </div>
+          </div>
+          <!-- 설정 내 폴더 탐색 -->
+          <div class="folder-browser hidden" id="settingsFolderBrowser">
+            <div class="browser-current" id="settingsBrowserCurrent"></div>
+            <div class="browser-list" id="settingsBrowserList"></div>
+          </div>
+        </div>
+      </div>
+      <!-- 환경설정 탭 -->
+      <div class="settings-tab-content" id="settingsTabEnvironment">
+        <div class="settings-content">
+          <div class="settings-section">
+            <h4>🤖 Claude CLI</h4>
+            <div class="form-group">
+              <label for="settingsNvmBin">NVM bin 경로</label>
+              <div class="input-with-btn">
+                <input type="text" id="settingsNvmBin" placeholder="비워두면 자동 감지" />
+                <button class="btn btn-sm btn-ghost" onclick="detectClaudeCli()" title="자동 감지">🔍 감지</button>
+              </div>
+              <div id="detectResult" class="detect-result"></div>
+            </div>
+            <div class="form-group">
+              <label for="settingsCliFlags">CLI 플래그</label>
+              <input type="text" id="settingsCliFlags" readonly />
+              <small class="form-hint">자동 설정됨 (변경 불가)</small>
+            </div>
+          </div>
+          <div class="settings-section">
+            <h4>🧠 모델</h4>
+            <div class="form-group">
+              <label for="settingsModel">기본 모델</label>
+              <select id="settingsModel">
+                <option value="">자동 (Claude 기본)</option>
+                <option value="claude-sonnet-4-20250514">claude-sonnet-4-20250514</option>
+                <option value="claude-opus-4-0-20250514">claude-opus-4-0-20250514</option>
+              </select>
+            </div>
+          </div>
+          <div class="settings-section">
+            <h4>🖥️ 서버</h4>
+            <div class="form-group">
+              <label for="settingsPort">포트 번호</label>
+              <input type="number" id="settingsPort" min="1000" max="65535" />
+              <small class="form-hint">변경 시 서버 재시작 필요</small>
+            </div>
+          </div>
+          <div class="settings-actions">
+            <button class="btn btn-primary" onclick="saveSettingsForm()">💾 저장</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>

@@ -29,6 +29,8 @@ function setupEvents() {
   $('#confirmProjectBtn').onclick = addProject;
   $('#newSessionBtn').onclick = createNewSession;
   $('#toggleThemeBtn').onclick = toggleTheme;
+  $('#settingsBtn').onclick = openSettings;
+  $('#closeSettingsBtn').onclick = closeSettings;
   sendBtn.onclick = sendMessage;
 
   messageInput.addEventListener('keydown', (e) => {
@@ -47,6 +49,9 @@ function setupEvents() {
   // Click outside modal
   $('#projectModal').addEventListener('click', (e) => {
     if (e.target === $('#projectModal')) closeProjectModal();
+  });
+  $('#settingsModal').addEventListener('click', (e) => {
+    if (e.target === $('#settingsModal')) closeSettings();
   });
 }
 
@@ -442,4 +447,202 @@ function escapeHtml(str) {
 
 function escapeAttr(str) {
   return str.replace(/'/g, "\\'").replace(/"/g, '&quot;');
+}
+
+// ========== Settings ==========
+
+function openSettings() {
+  $('#settingsModal').classList.remove('hidden');
+  switchSettingsTab('projects');
+  loadSettingsProjectList();
+}
+
+function closeSettings() {
+  $('#settingsModal').classList.add('hidden');
+}
+
+function switchSettingsTab(tabName) {
+  document.querySelectorAll('.settings-tab').forEach(t => t.classList.remove('active'));
+  document.querySelector(`.settings-tab[data-tab="${tabName}"]`).classList.add('active');
+
+  document.querySelectorAll('.settings-tab-content').forEach(c => c.classList.remove('active'));
+
+  if (tabName === 'projects') {
+    $('#settingsTabProjects').classList.add('active');
+  } else if (tabName === 'environment') {
+    $('#settingsTabEnvironment').classList.add('active');
+    loadSettingsEnv();
+  }
+}
+
+function loadSettingsProjectList() {
+  const container = $('#settingsProjectList');
+  if (projects.length === 0) {
+    container.innerHTML = '<div style="color:var(--text-muted);font-size:13px;">등록된 프로젝트가 없습니다.</div>';
+    return;
+  }
+  container.innerHTML = projects.map(p => `
+    <div class="settings-project-item">
+      <div class="settings-project-info">
+        <span class="settings-project-name">📁 ${escapeHtml(p.name)}</span>
+        <span class="settings-project-path">${escapeHtml(p.path)}</span>
+      </div>
+      <button class="btn btn-sm btn-ghost settings-project-delete" onclick="deleteProjectFromSettings('${p.id}')" title="삭제">🗑️</button>
+    </div>
+  `).join('');
+}
+
+async function deleteProjectFromSettings(id) {
+  if (!confirm('프로젝트를 삭제하시겠습니까?')) return;
+  try {
+    await fetch(`/api/projects/${id}`, { method: 'DELETE' });
+    if (currentProjectId === id) {
+      currentProjectId = null;
+      currentSessionId = null;
+      emptyState.classList.remove('hidden');
+      chatArea.classList.add('hidden');
+    }
+    await loadProjects();
+    loadSettingsProjectList();
+  } catch (e) {
+    console.error('삭제 실패:', e);
+  }
+}
+
+let settingsBrowserPath = '';
+
+function openSettingsFolderBrowser() {
+  $('#settingsFolderBrowser').classList.remove('hidden');
+  browseSettingsTo('~');
+}
+
+async function browseSettingsTo(targetPath) {
+  try {
+    const res = await fetch(`/api/browse?path=${encodeURIComponent(targetPath)}`);
+    const data = await res.json();
+    if (data.error) return;
+
+    settingsBrowserPath = data.current;
+    $('#settingsProjectPath').value = settingsBrowserPath;
+    $('#settingsBrowserCurrent').innerHTML = `
+      <button class="parent-btn" onclick="browseSettingsTo('${escapeAttr(settingsBrowserPath + '/..')}')">⬆ 상위</button>
+      <span>${escapeHtml(settingsBrowserPath)}</span>
+    `;
+
+    const list = $('#settingsBrowserList');
+    if (data.folders.length === 0) {
+      list.innerHTML = '<div class="browser-item" style="color:var(--text-muted)">하위 폴더 없음</div>';
+    } else {
+      list.innerHTML = data.folders.map(f => `
+        <div class="browser-item" onclick="browseSettingsTo('${escapeAttr(settingsBrowserPath + '/' + f)}')">
+          <span class="folder-icon">📂</span> ${escapeHtml(f)}
+        </div>
+      `).join('');
+    }
+  } catch (e) {
+    console.error('폴더 탐색 실패:', e);
+  }
+}
+
+async function addProjectFromSettings() {
+  const name = $('#settingsProjectName').value.trim();
+  const projectPath = $('#settingsProjectPath').value.trim();
+  if (!name || !projectPath) {
+    alert('이름과 경로를 입력하세요.');
+    return;
+  }
+
+  try {
+    const res = await fetch('/api/projects', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, path: projectPath })
+    });
+    const data = await res.json();
+    if (data.success) {
+      $('#settingsProjectName').value = '';
+      $('#settingsProjectPath').value = '';
+      $('#settingsFolderBrowser').classList.add('hidden');
+      await loadProjects();
+      loadSettingsProjectList();
+    } else {
+      alert(data.error || '추가 실패');
+    }
+  } catch (e) {
+    alert('프로젝트 추가 실패');
+  }
+}
+
+async function loadSettingsEnv() {
+  try {
+    const res = await fetch('/api/settings');
+    const data = await res.json();
+
+    $('#settingsNvmBin').value = data.claudeCli?.nvmBin || '';
+    $('#settingsCliFlags').value = (data.claudeCli?.flags || []).join(' ');
+    $('#settingsModel').value = data.model?.default || '';
+    $('#settingsPort').value = data.server?.port || 4002;
+  } catch (e) {
+    console.error('설정 로드 실패:', e);
+  }
+}
+
+async function saveSettingsForm() {
+  const newSettings = {
+    claudeCli: {
+      nvmBin: $('#settingsNvmBin').value.trim(),
+      flags: ['--dangerously-skip-permissions', '--print']
+    },
+    model: {
+      default: $('#settingsModel').value
+    },
+    server: {
+      port: parseInt($('#settingsPort').value, 10) || 4002
+    }
+  };
+
+  try {
+    const res = await fetch('/api/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(newSettings)
+    });
+    const result = await res.json();
+    if (result.success) {
+      alert('✅ 설정이 저장되었습니다!');
+    } else {
+      alert('❌ 저장 실패: ' + (result.error || ''));
+    }
+  } catch (e) {
+    alert('❌ 설정 저장 실패');
+  }
+}
+
+async function detectClaudeCli() {
+  const resultDiv = $('#detectResult');
+  resultDiv.innerHTML = '<span class="detect-loading">🔍 감지 중...</span>';
+
+  try {
+    const res = await fetch('/api/settings/detect-claude');
+    const data = await res.json();
+
+    if (!data.candidates || data.candidates.length === 0) {
+      resultDiv.innerHTML = '<span class="detect-empty">❌ Claude CLI를 찾을 수 없습니다.</span>';
+      return;
+    }
+
+    resultDiv.innerHTML = data.candidates.map(c => `
+      <div class="detect-candidate" onclick="selectDetectedPath('${escapeAttr(c.nvmBin)}')">
+        <span class="detect-method">${escapeHtml(c.method)}</span>
+        <span class="detect-path">${escapeHtml(c.nvmBin)}</span>
+      </div>
+    `).join('');
+  } catch (e) {
+    resultDiv.innerHTML = '<span class="detect-empty">❌ 감지 실패</span>';
+  }
+}
+
+function selectDetectedPath(nvmBin) {
+  $('#settingsNvmBin').value = nvmBin;
+  $('#detectResult').innerHTML = `<span class="detect-selected">✅ 선택됨: ${escapeHtml(nvmBin)}</span>`;
 }

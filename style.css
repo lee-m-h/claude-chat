@@ -655,6 +655,266 @@ body {
   opacity: 0.6;
 }
 
+/* ========== Settings Modal ========== */
+.modal-large {
+  width: 640px;
+  max-width: 90vw;
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  padding: 0 20px;
+  flex-shrink: 0;
+}
+
+.settings-tab {
+  padding: 10px 16px;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s;
+  font-family: inherit;
+}
+
+.settings-tab:hover {
+  color: var(--text-primary);
+}
+
+.settings-tab.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+.settings-tab-content {
+  display: none;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.settings-tab-content.active {
+  display: block;
+}
+
+.settings-content {
+  padding: 20px;
+}
+
+.settings-content .form-group {
+  margin-bottom: 16px;
+}
+
+.settings-content label {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+
+.settings-content input[type="text"],
+.settings-content input[type="number"],
+.settings-content select {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-family: inherit;
+  outline: none;
+}
+
+.settings-content input:focus,
+.settings-content select:focus {
+  border-color: var(--accent);
+}
+
+.settings-content input[readonly] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.settings-section {
+  margin-bottom: 20px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.settings-section:last-of-type {
+  border-bottom: none;
+}
+
+.settings-section h4 {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 12px;
+  color: var(--text-primary);
+}
+
+.input-with-btn {
+  display: flex;
+  gap: 8px;
+}
+
+.input-with-btn input {
+  flex: 1;
+}
+
+.form-hint {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 8px;
+}
+
+/* Detect Result */
+.detect-result {
+  margin-top: 8px;
+}
+
+.detect-loading {
+  color: var(--accent);
+  font-size: 13px;
+}
+
+.detect-empty {
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.detect-selected {
+  color: var(--success);
+  font-size: 13px;
+}
+
+.detect-candidate {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin-bottom: 4px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.detect-candidate:hover {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.detect-method {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.detect-path {
+  font-size: 13px;
+  font-family: 'SF Mono', Monaco, 'Courier New', monospace;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Settings Project List */
+.settings-project-list {
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.settings-project-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  transition: background var(--transition);
+}
+
+.settings-project-item:hover {
+  background: var(--bg-hover);
+}
+
+.settings-project-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.settings-project-name {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.settings-project-path {
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-project-delete {
+  opacity: 0;
+  transition: opacity var(--transition);
+}
+
+.settings-project-item:hover .settings-project-delete {
+  opacity: 1;
+}
+
+/* Add Project Inline */
+.add-project-inline {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.add-project-inline input {
+  flex: 1;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+}
+
+.add-project-inline input:focus {
+  border-color: var(--accent);
+}
+
+/* Sidebar footer layout */
+.sidebar-footer {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
 /* ========== Utility ========== */
 .hidden {
   display: none !important;
