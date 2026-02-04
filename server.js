@@ -304,6 +304,14 @@ app.post('/api/chat', (req, res) => {
   });
 
   let fullOutput = '';
+  let claudeDone = false;
+
+  // 클라이언트가 실제로 연결을 끊었을 때만 kill (res 기반 — req.close는 POST body 완료 시 즉시 발생함)
+  res.on('close', () => {
+    if (!claudeDone) {
+      claude.kill('SIGTERM');
+    }
+  });
 
   claude.stdout.on('data', (data) => {
     const text = data.toString();
@@ -328,6 +336,7 @@ app.post('/api/chat', (req, res) => {
   });
 
   claude.on('close', (code) => {
+    claudeDone = true;
     // 응답 메시지 저장
     const sessData2 = loadSessions();
     const sess2 = sessData2.sessions.find(s => s.id === sessionId);
@@ -345,10 +354,7 @@ app.post('/api/chat', (req, res) => {
     res.end();
   });
 
-  // 클라이언트 연결 끊기 처리
-  req.on('close', () => {
-    claude.kill('SIGTERM');
-  });
+  // 클라이언트 연결 끊기는 위에서 처리
 });
 
 // ========== 서버 시작 ==========
