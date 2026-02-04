@@ -283,9 +283,15 @@ app.post('/api/chat', (req, res) => {
   });
 
   // Claude CLI 실행
+  // 첫 메시지면 --session-id, 이후는 --resume
+  const isFirstMessage = session.messages.filter(m => m.role === 'assistant').length === 0;
+  const sessionFlag = isFirstMessage
+    ? ['--session-id', session.claudeSessionId]
+    : ['--resume', session.claudeSessionId];
+
   const claudeArgs = [
     config.claudeCli,
-    '--resume', session.claudeSessionId,
+    ...sessionFlag,
     '--dangerously-skip-permissions',
     '--print',
     '-p', message
