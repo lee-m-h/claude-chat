@@ -112,14 +112,14 @@ function createPanelElement(index) {
     <div class="panel-messages" data-panel="${index}"></div>
     <div class="panel-input">
       <div class="panel-input-wrapper">
-        <textarea class="panel-textarea" data-panel="${index}" placeholder="메시지 입력... (Ctrl+Enter)" rows="2"></textarea>
+        <textarea class="panel-textarea" data-panel="${index}" placeholder="메시지 입력... (⌘+Enter)" rows="2"></textarea>
         <button class="btn btn-primary panel-send-btn" data-panel="${index}" title="전송">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/>
           </svg>
         </button>
       </div>
-      <div class="panel-input-hint">Ctrl+Enter</div>
+      <div class="panel-input-hint">⌘+Enter</div>
     </div>
   `;
 
@@ -142,7 +142,7 @@ function createPanelElement(index) {
 
   const textarea = div.querySelector('.panel-textarea');
   textarea.addEventListener('keydown', (e) => {
-    if (e.ctrlKey && e.key === 'Enter') {
+    if (e.metaKey && e.key === 'Enter') {
       e.preventDefault();
       sendPanelMessage(index);
     }
