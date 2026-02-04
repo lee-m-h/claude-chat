@@ -317,6 +317,7 @@ body {
   flex-shrink: 0;
 }
 
+.panel-project-select,
 .panel-session-select {
   flex: 1;
   padding: 4px 8px;
@@ -331,8 +332,25 @@ body {
   min-width: 0;
 }
 
+.panel-project-select {
+  flex: 0 1 auto;
+  max-width: 45%;
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.panel-session-select {
+  flex: 1 1 auto;
+}
+
+.panel-project-select:focus,
 .panel-session-select:focus {
   border-color: var(--accent);
+}
+
+.panel-session-select:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .panel-messages {
