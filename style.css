@@ -97,6 +97,18 @@ body {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  transition: width 0.2s ease, min-width 0.2s ease;
+}
+
+.sidebar.collapsed {
+  width: 0;
+  min-width: 0;
+  border-right: none;
+  overflow: hidden;
+}
+
+.sidebar.collapsed > * {
+  display: none;
 }
 
 .sidebar-header {
@@ -105,6 +117,12 @@ body {
   align-items: center;
   justify-content: space-between;
   border-bottom: 1px solid var(--border);
+}
+
+.sidebar-header-actions {
+  display: flex;
+  gap: 4px;
+  align-items: center;
 }
 
 .sidebar-header h1 {
@@ -238,6 +256,11 @@ body {
   flex-shrink: 0;
 }
 
+.sidebar-expand-btn {
+  font-size: 16px;
+  padding: 4px 8px;
+}
+
 .layout-buttons {
   display: flex;
   gap: 2px;
@@ -295,6 +318,10 @@ body {
 .panel-container.layout-2x2 {
   grid-template-columns: 1fr 1fr;
   grid-template-rows: 1fr 1fr;
+}
+
+.panel-container.layout-4col {
+  grid-template-columns: 1fr 1fr 1fr 1fr;
 }
 
 /* Chat Panel */

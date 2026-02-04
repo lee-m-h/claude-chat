@@ -4,7 +4,7 @@ let projects = [];
 let currentProjectId = null;
 
 // Multi-panel state — 각 패널이 독립적으로 프로젝트+세션 관리
-const LAYOUT_PANEL_COUNT = { '1col': 1, '2col': 2, '3col': 3, '2x2': 4 };
+const LAYOUT_PANEL_COUNT = { '1col': 1, '2col': 2, '3col': 3, '2x2': 4, '4col': 4 };
 let currentLayout = localStorage.getItem('claude-chat-layout') || '1col';
 let panels = []; // [{ projectId, sessionId, sessions[], isStreaming, abortController }]
 
@@ -31,6 +31,8 @@ function setupEvents() {
   $('#toggleThemeBtn').onclick = toggleTheme;
   $('#settingsBtn').onclick = openSettings;
   $('#closeSettingsBtn').onclick = closeSettings;
+  $('#toggleSidebarBtn').onclick = toggleSidebar;
+  $('#expandSidebarBtn').onclick = toggleSidebar;
 
   // Layout buttons
   document.querySelectorAll('.layout-btn').forEach(btn => {
@@ -44,6 +46,21 @@ function setupEvents() {
   $('#settingsModal').addEventListener('click', (e) => {
     if (e.target === $('#settingsModal')) closeSettings();
   });
+}
+
+// ========== Sidebar Toggle ==========
+function toggleSidebar() {
+  const sidebar = $('#sidebar');
+  const expandBtn = $('#expandSidebarBtn');
+  const collapsed = sidebar.classList.toggle('collapsed');
+  expandBtn.classList.toggle('hidden', !collapsed);
+  localStorage.setItem('claude-chat-sidebar-collapsed', collapsed ? '1' : '');
+}
+
+// Init sidebar state
+if (localStorage.getItem('claude-chat-sidebar-collapsed') === '1') {
+  $('#sidebar').classList.add('collapsed');
+  $('#expandSidebarBtn').classList.remove('hidden');
 }
 
 // ========== Theme ==========
