@@ -1,5 +1,4 @@
 node_modules/
 .env
-data/projects.json
-data/sessions.json
+data/*.json
 .DS_Store
