@@ -170,6 +170,40 @@
     </div>
   </div>
 
+  <!-- 세션 가져오기 모달 -->
+  <div class="modal-overlay hidden" id="importSessionModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>📥 기존 세션 가져오기</h3>
+        <button class="btn btn-sm btn-ghost modal-close" id="closeImportModalBtn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="importSessionList" class="import-session-list">
+          로딩 중...
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 세션 미리보기 모달 -->
+  <div class="modal-overlay hidden" id="previewSessionModal">
+    <div class="modal modal-large">
+      <div class="modal-header">
+        <h3>💬 세션 미리보기</h3>
+        <button class="btn btn-sm btn-ghost modal-close" id="closePreviewModalBtn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="previewSessionMessages" class="preview-session-messages">
+          로딩 중...
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" id="backToImportBtn">← 목록으로</button>
+        <button class="btn btn-primary" id="confirmImportBtn">📥 가져오기</button>
+      </div>
+    </div>
+  </div>
+
   <script src="app.js"></script>
 </body>
 </html>

@@ -461,6 +461,244 @@ app.post('/api/chat', (req, res) => {
   // 클라이언트 연결 끊기는 위에서 처리
 });
 
+// ========== 기존 Claude Code 세션 가져오기 API ==========
+
+// Claude Code 경로 인코딩: /를 -로 변환
+function encodeProjectPath(projectPath) {
+  return projectPath.replace(/\//g, '-');
+}
+
+// assistant content 파싱
+function parseAssistantContent(content) {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content.map(block => {
+    if (block.type === 'text') return block.text;
+    if (block.type === 'tool_use') return `\n📎 [${block.name}] ${block.input?.command || block.input?.file_path || JSON.stringify(block.input).substring(0, 100)}\n`;
+    return '';
+  }).join('');
+}
+
+// user content 파싱
+function parseUserContent(content) {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content.map(block => {
+      if (block.type === 'tool_result') return `📋 [결과] ${(typeof block.content === 'string' ? block.content : '').substring(0, 200)}`;
+      if (block.type === 'text') return block.text;
+      return '';
+    }).filter(Boolean).join('\n');
+  }
+  return '';
+}
+
+// JSONL 파일에서 첫 user 메시지와 메시지 수를 빠르게 읽기 (전체 파싱 X)
+function getSessionSummary(filePath) {
+  return new Promise((resolve) => {
+    const readline = require('readline');
+    const fileStream = fs.createReadStream(filePath, { encoding: 'utf8' });
+    const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
+
+    let firstMessage = null;
+    let firstTimestamp = null;
+    let messageCount = 0;
+
+    rl.on('line', (line) => {
+      if (!line.trim()) return;
+      try {
+        const obj = JSON.parse(line);
+        if (obj.isSidechain) return;
+        if (obj.type === 'user' || obj.type === 'assistant') {
+          messageCount++;
+          if (!firstMessage && obj.type === 'user') {
+            const content = parseUserContent(obj.message?.content);
+            if (content && content.trim()) {
+              firstMessage = content.trim().substring(0, 100);
+              firstTimestamp = obj.timestamp;
+            }
+          }
+        }
+      } catch (e) { /* skip invalid lines */ }
+    });
+
+    rl.on('close', () => {
+      resolve({ firstMessage, timestamp: firstTimestamp, messageCount });
+    });
+
+    rl.on('error', () => {
+      resolve({ firstMessage: null, timestamp: null, messageCount: 0 });
+    });
+  });
+}
+
+// JSONL 파일 전체 파싱 → messages 배열
+function parseSessionMessages(filePath) {
+  return new Promise((resolve) => {
+    const readline = require('readline');
+    const fileStream = fs.createReadStream(filePath, { encoding: 'utf8' });
+    const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
+    const messages = [];
+
+    rl.on('line', (line) => {
+      if (!line.trim()) return;
+      try {
+        const obj = JSON.parse(line);
+        if (obj.isSidechain) return;
+        if (obj.type !== 'user' && obj.type !== 'assistant') return;
+
+        let content = '';
+        if (obj.type === 'user') {
+          content = parseUserContent(obj.message?.content);
+        } else {
+          content = parseAssistantContent(obj.message?.content);
+        }
+
+        if (content && content.trim()) {
+          messages.push({
+            role: obj.message?.role || obj.type,
+            content: content.trim(),
+            timestamp: obj.timestamp
+          });
+        }
+      } catch (e) { /* skip */ }
+    });
+
+    rl.on('close', () => resolve(messages));
+    rl.on('error', () => resolve([]));
+  });
+}
+
+// GET /api/existing-sessions/:projectId — 기존 Claude Code 세션 목록
+app.get('/api/existing-sessions/:projectId', async (req, res) => {
+  try {
+    const projects = loadProjects();
+    const project = projects.projects.find(p => p.id === req.params.projectId);
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+
+    const encodedPath = encodeProjectPath(project.path);
+    const claudeDir = path.join(os.homedir(), '.claude', 'projects', encodedPath);
+
+    if (!fs.existsSync(claudeDir)) {
+      return res.json([]);
+    }
+
+    const files = fs.readdirSync(claudeDir)
+      .filter(f => f.endsWith('.jsonl') && !f.startsWith('agent-'));
+
+    // 이미 가져온 세션 제외
+    const sessData = loadSessions();
+    const importedClaudeIds = new Set(
+      sessData.sessions
+        .filter(s => s.projectId === req.params.projectId)
+        .map(s => s.claudeSessionId)
+    );
+
+    const results = [];
+    for (const file of files) {
+      const claudeSessionId = file.replace('.jsonl', '');
+      if (importedClaudeIds.has(claudeSessionId)) continue;
+
+      const filePath = path.join(claudeDir, file);
+      const summary = await getSessionSummary(filePath);
+      if (summary.firstMessage && summary.messageCount > 0) {
+        results.push({
+          claudeSessionId,
+          firstMessage: summary.firstMessage,
+          timestamp: summary.timestamp,
+          messageCount: summary.messageCount
+        });
+      }
+    }
+
+    // 최신순 정렬
+    results.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+    res.json(results);
+  } catch (err) {
+    console.error('기존 세션 목록 조회 실패:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/existing-sessions/:projectId/:claudeSessionId/messages — 세션 메시지 조회
+app.get('/api/existing-sessions/:projectId/:claudeSessionId/messages', async (req, res) => {
+  try {
+    const projects = loadProjects();
+    const project = projects.projects.find(p => p.id === req.params.projectId);
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+
+    const encodedPath = encodeProjectPath(project.path);
+    const filePath = path.join(os.homedir(), '.claude', 'projects', encodedPath, `${req.params.claudeSessionId}.jsonl`);
+
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ error: 'Session file not found' });
+    }
+
+    const messages = await parseSessionMessages(filePath);
+    res.json(messages);
+  } catch (err) {
+    console.error('세션 메시지 조회 실패:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/import-session — 세션 가져오기
+app.post('/api/import-session', async (req, res) => {
+  try {
+    const { projectId, claudeSessionId } = req.body;
+    if (!projectId || !claudeSessionId) {
+      return res.status(400).json({ error: 'projectId와 claudeSessionId는 필수입니다.' });
+    }
+
+    const projects = loadProjects();
+    const project = projects.projects.find(p => p.id === projectId);
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+
+    const encodedPath = encodeProjectPath(project.path);
+    const filePath = path.join(os.homedir(), '.claude', 'projects', encodedPath, `${claudeSessionId}.jsonl`);
+
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ error: 'Session file not found' });
+    }
+
+    // 이미 가져온 세션인지 확인
+    const sessData = loadSessions();
+    const existing = sessData.sessions.find(s => s.claudeSessionId === claudeSessionId && s.projectId === projectId);
+    if (existing) {
+      return res.json(existing);
+    }
+
+    // JSONL 파싱
+    const messages = await parseSessionMessages(filePath);
+    if (messages.length === 0) {
+      return res.status(400).json({ error: '빈 세션입니다.' });
+    }
+
+    // 세션 이름: 첫 user 메시지의 앞 30자
+    const firstUserMsg = messages.find(m => m.role === 'user');
+    const sessionName = firstUserMsg
+      ? firstUserMsg.content.substring(0, 30) + (firstUserMsg.content.length > 30 ? '…' : '')
+      : `가져온 세션`;
+
+    const session = {
+      id: crypto.randomUUID(),
+      projectId,
+      name: `📥 ${sessionName}`,
+      claudeSessionId,  // 그대로 사용 → --resume 가능
+      messages,
+      createdAt: messages[0]?.timestamp || new Date().toISOString(),
+      updatedAt: messages[messages.length - 1]?.timestamp || new Date().toISOString()
+    };
+
+    sessData.sessions.push(session);
+    saveSessions(sessData);
+
+    res.json(session);
+  } catch (err) {
+    console.error('세션 가져오기 실패:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // ========== 설정 API ==========
 
 // GET /api/settings — 현재 설정 반환

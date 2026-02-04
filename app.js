@@ -125,6 +125,7 @@ function createPanelElement(index) {
       <select class="panel-project-select" data-panel="${index}"></select>
       <select class="panel-session-select" data-panel="${index}"></select>
       <button class="panel-new-session btn btn-sm btn-ghost" data-panel="${index}" title="새 세션">+</button>
+      <button class="panel-import-btn btn btn-sm btn-ghost" data-panel="${index}" title="기존 세션 가져오기">📥</button>
     </div>
     <div class="panel-messages" data-panel="${index}"></div>
     <div class="panel-input">
@@ -155,6 +156,7 @@ function createPanelElement(index) {
   };
 
   div.querySelector('.panel-new-session').onclick = () => createPanelSession(index);
+  div.querySelector('.panel-import-btn').onclick = () => openImportModal(index);
   div.querySelector('.panel-send-btn').onclick = () => sendPanelMessage(index);
 
   const textarea = div.querySelector('.panel-textarea');
@@ -863,3 +865,160 @@ function selectDetectedPath(nvmBin) {
   $('#settingsNvmBin').value = nvmBin;
   $('#detectResult').innerHTML = `<span class="detect-selected">✅ 선택됨: ${escapeHtml(nvmBin)}</span>`;
 }
+
+// ========== Import Session ==========
+let importPanelIndex = null;
+let importPreviewData = null; // { projectId, claudeSessionId }
+
+function openImportModal(panelIndex) {
+  const panel = panels[panelIndex];
+  if (!panel || !panel.projectId) {
+    alert('먼저 프로젝트를 선택하세요.');
+    return;
+  }
+
+  importPanelIndex = panelIndex;
+  $('#importSessionModal').classList.remove('hidden');
+  $('#importSessionList').innerHTML = '<div class="import-session-empty">로딩 중...</div>';
+
+  loadExistingSessions(panel.projectId);
+}
+
+function closeImportModal() {
+  $('#importSessionModal').classList.add('hidden');
+  importPanelIndex = null;
+}
+
+async function loadExistingSessions(projectId) {
+  try {
+    const res = await fetch(`/api/existing-sessions/${projectId}`);
+    const sessions = await res.json();
+
+    if (!sessions || sessions.length === 0) {
+      $('#importSessionList').innerHTML = '<div class="import-session-empty">가져올 수 있는 세션이 없습니다.</div>';
+      return;
+    }
+
+    $('#importSessionList').innerHTML = sessions.map(s => {
+      const date = new Date(s.timestamp).toLocaleString('ko-KR', {
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit'
+      });
+      return `
+        <div class="import-session-item" onclick="previewImportSession('${escapeAttr(s.claudeSessionId)}')">
+          <div class="import-session-message">${escapeHtml(s.firstMessage)}</div>
+          <div class="import-session-meta">
+            <span>📅 ${date}</span>
+            <span>💬 ${s.messageCount}개</span>
+            <span class="badge">${s.claudeSessionId.substring(0, 8)}…</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+  } catch (e) {
+    console.error('기존 세션 목록 로드 실패:', e);
+    $('#importSessionList').innerHTML = '<div class="import-session-empty">⚠️ 로드 실패</div>';
+  }
+}
+
+async function previewImportSession(claudeSessionId) {
+  if (importPanelIndex === null) return;
+  const panel = panels[importPanelIndex];
+  if (!panel) return;
+
+  importPreviewData = { projectId: panel.projectId, claudeSessionId };
+
+  // 가져오기 모달 닫고 미리보기 모달 열기
+  $('#importSessionModal').classList.add('hidden');
+  $('#previewSessionModal').classList.remove('hidden');
+  $('#previewSessionMessages').innerHTML = '<div class="import-session-empty">로딩 중...</div>';
+
+  try {
+    const res = await fetch(`/api/existing-sessions/${panel.projectId}/${claudeSessionId}/messages`);
+    const messages = await res.json();
+
+    if (!messages || messages.length === 0) {
+      $('#previewSessionMessages').innerHTML = '<div class="import-session-empty">메시지가 없습니다.</div>';
+      return;
+    }
+
+    $('#previewSessionMessages').innerHTML = messages.map(m => {
+      const time = new Date(m.timestamp).toLocaleTimeString('ko-KR', {
+        hour: '2-digit', minute: '2-digit'
+      });
+      const content = escapeHtml(m.content.length > 500 ? m.content.substring(0, 500) + '…' : m.content);
+      return `
+        <div class="preview-msg ${m.role}">
+          <div class="preview-msg-bubble">${content}</div>
+          <div class="preview-msg-time">${time}</div>
+        </div>
+      `;
+    }).join('');
+  } catch (e) {
+    console.error('미리보기 로드 실패:', e);
+    $('#previewSessionMessages').innerHTML = '<div class="import-session-empty">⚠️ 로드 실패</div>';
+  }
+}
+
+function closePreviewModal() {
+  $('#previewSessionModal').classList.add('hidden');
+  importPreviewData = null;
+}
+
+function backToImportList() {
+  $('#previewSessionModal').classList.add('hidden');
+  $('#importSessionModal').classList.remove('hidden');
+}
+
+async function confirmImportSession() {
+  if (!importPreviewData || importPanelIndex === null) return;
+
+  const btn = $('#confirmImportBtn');
+  btn.disabled = true;
+  btn.textContent = '가져오는 중...';
+
+  try {
+    const res = await fetch('/api/import-session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(importPreviewData)
+    });
+    const session = await res.json();
+
+    if (session.error) {
+      alert('가져오기 실패: ' + session.error);
+      return;
+    }
+
+    // 패널에 세션 추가 & 선택
+    const panel = panels[importPanelIndex];
+    panel.sessions.push(session);
+    panel.sessionId = session.id;
+    updatePanelSessionSelect(importPanelIndex);
+    renderPanelMessages(importPanelIndex);
+
+    closePreviewModal();
+    closeImportModal();
+  } catch (e) {
+    console.error('가져오기 실패:', e);
+    alert('가져오기 실패');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '📥 가져오기';
+  }
+}
+
+// Import modal event listeners
+document.addEventListener('DOMContentLoaded', () => {
+  $('#closeImportModalBtn').onclick = closeImportModal;
+  $('#importSessionModal').addEventListener('click', (e) => {
+    if (e.target === $('#importSessionModal')) closeImportModal();
+  });
+
+  $('#closePreviewModalBtn').onclick = closePreviewModal;
+  $('#backToImportBtn').onclick = backToImportList;
+  $('#confirmImportBtn').onclick = confirmImportSession;
+  $('#previewSessionModal').addEventListener('click', (e) => {
+    if (e.target === $('#previewSessionModal')) closePreviewModal();
+  });
+});
