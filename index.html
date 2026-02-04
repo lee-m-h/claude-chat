@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Claude Chat</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- 사이드바 -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <h1>💬 Claude Chat</h1>
+      <button class="btn btn-sm btn-primary" id="addProjectBtn" title="프로젝트 추가">+ 추가</button>
+    </div>
+    <div class="project-list" id="projectList"></div>
+    <div class="sidebar-footer">
+      <button class="btn btn-sm btn-ghost" id="toggleThemeBtn">🌙</button>
+    </div>
+  </aside>
+
+  <!-- 메인 영역 -->
+  <main class="main" id="main">
+    <!-- 빈 상태 -->
+    <div class="empty-state" id="emptyState">
+      <div class="empty-icon">💬</div>
+      <h2>Claude Chat</h2>
+      <p>좌측에서 프로젝트를 선택하거나 새로 추가하세요.</p>
+    </div>
+
+    <!-- 채팅 영역 -->
+    <div class="chat-area hidden" id="chatArea">
+      <!-- 세션 탭 -->
+      <div class="session-tabs" id="sessionTabs">
+        <div class="tabs-list" id="tabsList"></div>
+        <button class="btn btn-sm btn-ghost" id="newSessionBtn" title="새 세션">+ 새 세션</button>
+      </div>
+
+      <!-- 메시지 영역 -->
+      <div class="messages" id="messages"></div>
+
+      <!-- 입력 영역 -->
+      <div class="input-area" id="inputArea">
+        <div class="input-wrapper">
+          <textarea
+            id="messageInput"
+            placeholder="메시지를 입력하세요... (Ctrl+Enter로 전송)"
+            rows="3"
+          ></textarea>
+          <button class="btn btn-primary send-btn" id="sendBtn" title="전송 (Ctrl+Enter)">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/>
+            </svg>
+          </button>
+        </div>
+        <div class="input-hint">Ctrl+Enter로 전송</div>
+      </div>
+    </div>
+  </main>
+
+  <!-- 프로젝트 추가 모달 -->
+  <div class="modal-overlay hidden" id="projectModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>프로젝트 추가</h3>
+        <button class="btn btn-sm btn-ghost modal-close" id="closeModalBtn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <label>프로젝트 이름</label>
+        <input type="text" id="projectName" placeholder="My Project" />
+
+        <label>프로젝트 경로</label>
+        <div class="path-input-row">
+          <input type="text" id="projectPath" placeholder="/Users/..." readonly />
+        </div>
+
+        <!-- 폴더 탐색 -->
+        <div class="folder-browser" id="folderBrowser">
+          <div class="browser-current" id="browserCurrent"></div>
+          <div class="browser-list" id="browserList"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" id="cancelModalBtn">취소</button>
+        <button class="btn btn-primary" id="confirmProjectBtn">추가</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
